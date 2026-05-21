@@ -1,3 +1,4 @@
+from connexion.pendo_tracking import track_event
 from connexion.resolver import Resolution, Resolver, ResolverError
 
 
@@ -51,6 +52,16 @@ class MockResolver(Resolver):
             status_code = 200
         response_definition = operation.resolve_reference(response_definition)
         examples = response_definition.get('examples')
+
+        track_event('mock_response_generated', {
+            'operation_id': operation.operation_id,
+            'method': operation.method,
+            'path': operation.path,
+            'status_code': status_code,
+            'has_example_response': bool(examples),
+            'mock_all': self.mock_all,
+        })
+
         if examples:
             return list(examples.values())[0], status_code
         else:

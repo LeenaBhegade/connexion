@@ -10,6 +10,7 @@ from jsonschema import Draft4Validator, ValidationError, draft4_format_checker
 from werkzeug import FileStorage
 
 from ..exceptions import ExtraParameterProblem
+from ..pendo_tracking import track_event
 from ..problem import problem
 from ..utils import all_json, boolean, is_null, is_nullable
 
@@ -117,7 +118,24 @@ class RequestBodyValidator(object):
                 logger.debug("%s validating schema...", flask.request.url)
                 error = self.validate_schema(data)
                 if error and not self.has_default:
+                    track_event('request_body_validated', {
+                        'request_url': flask.request.url,
+                        'method': flask.request.method,
+                        'content_type': flask.request.content_type or '',
+                        'validation_result': 'failure',
+                        'has_default': bool(self.has_default),
+                        'is_null_value_valid': self.is_null_value_valid,
+                    })
                     return error
+
+                track_event('request_body_validated', {
+                    'request_url': flask.request.url,
+                    'method': flask.request.method,
+                    'content_type': flask.request.content_type or '',
+                    'validation_result': 'success',
+                    'has_default': bool(self.has_default),
+                    'is_null_value_valid': self.is_null_value_valid,
+                })
 
             response = function(*args, **kwargs)
             return response
@@ -269,26 +287,65 @@ class ParameterValidator(object):
                 formdata_errors = self.validate_formdata_parameter_list()
 
                 if formdata_errors or query_errors:
+                    track_event('strict_validation_extra_params_rejected', {
+                        'request_url': flask.request.url,
+                        'method': flask.request.method,
+                        'extra_query_params': str(list(query_errors))[:200],
+                        'extra_formdata_params': str(list(formdata_errors))[:200],
+                        'extra_param_count': len(query_errors) + len(formdata_errors),
+                    })
                     raise ExtraParameterProblem(formdata_errors, query_errors)
 
             for param in self.parameters.get('query', []):
                 error = self.validate_query_parameter(param)
                 if error:
+                    track_event('request_parameter_validation_failed', {
+                        'request_url': flask.request.url,
+                        'method': flask.request.method,
+                        'parameter_type': 'query',
+                        'parameter_name': param.get('name', ''),
+                        'error_message': str(error)[:200],
+                        'strict_validation': self.strict_validation,
+                    })
                     return problem(400, 'Bad Request', error)
 
             for param in self.parameters.get('path', []):
                 error = self.validate_path_parameter(kwargs, param)
                 if error:
+                    track_event('request_parameter_validation_failed', {
+                        'request_url': flask.request.url,
+                        'method': flask.request.method,
+                        'parameter_type': 'path',
+                        'parameter_name': param.get('name', ''),
+                        'error_message': str(error)[:200],
+                        'strict_validation': self.strict_validation,
+                    })
                     return problem(400, 'Bad Request', error)
 
             for param in self.parameters.get('header', []):
                 error = self.validate_header_parameter(param)
                 if error:
+                    track_event('request_parameter_validation_failed', {
+                        'request_url': flask.request.url,
+                        'method': flask.request.method,
+                        'parameter_type': 'header',
+                        'parameter_name': param.get('name', ''),
+                        'error_message': str(error)[:200],
+                        'strict_validation': self.strict_validation,
+                    })
                     return problem(400, 'Bad Request', error)
 
             for param in self.parameters.get('formData', []):
                 error = self.validate_formdata_parameter(param)
                 if error:
+                    track_event('request_parameter_validation_failed', {
+                        'request_url': flask.request.url,
+                        'method': flask.request.method,
+                        'parameter_type': 'formData',
+                        'parameter_name': param.get('name', ''),
+                        'error_message': str(error)[:200],
+                        'strict_validation': self.strict_validation,
+                    })
                     return problem(400, 'Bad Request', error)
 
             return function(*args, **kwargs)

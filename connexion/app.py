@@ -8,6 +8,7 @@ from .api import Api
 from .decorators.produces import JSONEncoder as ConnexionJSONEncoder
 from .exceptions import ProblemException
 from .problem import problem
+from .pendo_tracking import track_event
 from .resolver import Resolver
 
 logger = logging.getLogger('connexion.app')
@@ -81,6 +82,20 @@ class App(object):
         self.auth_all_paths = auth_all_paths
         self.resolver_error = None
         self.validator_map = validator_map
+
+        track_event('application_initialized', {
+            'import_name': import_name,
+            'port': port,
+            'host': host or '',
+            'server_type': self.server,
+            'debug': bool(debug),
+            'swagger_json_enabled': bool(swagger_json),
+            'swagger_ui_enabled': bool(swagger_ui),
+            'auth_all_paths': bool(auth_all_paths),
+            'has_custom_swagger_path': bool(swagger_path),
+            'has_custom_swagger_url': bool(swagger_url),
+            'has_validator_map': bool(validator_map),
+        })
 
     @staticmethod
     def common_error_handler(exception):
@@ -167,6 +182,19 @@ class App(object):
                   debug=self.debug,
                   validator_map=self.validator_map)
         self.app.register_blueprint(api.blueprint)
+
+        track_event('api_registered', {
+            'specification_path': str(specification),
+            'base_path': base_path or '',
+            'swagger_json_enabled': bool(swagger_json),
+            'swagger_ui_enabled': bool(swagger_ui),
+            'validate_responses': bool(validate_responses),
+            'strict_validation': bool(strict_validation),
+            'auth_all_paths': bool(auth_all_paths),
+            'resolver_type': type(resolver).__name__,
+            'resolver_error_code': resolver_error,
+        })
+
         return api
 
     def _resolver_error_handler(self, *args, **kwargs):

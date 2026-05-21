@@ -7,6 +7,7 @@ from clickclick import AliasedGroup, fatal_error
 
 import connexion
 from connexion.mock import MockResolver
+from connexion.pendo_tracking import track_event
 
 logger = logging.getLogger('connexion.cli')
 CONTEXT_SETTINGS = dict(help_option_names=['-h', '--help'])
@@ -142,6 +143,22 @@ def run(spec_file,
                 validate_responses=validate_responses,
                 strict_validation=strict_validation,
                 **api_extra_args)
+
+    track_event('cli_server_started', {
+        'spec_file': spec_file,
+        'port': port,
+        'host': host or '',
+        'wsgi_server': wsgi_server,
+        'mock_mode': mock or '',
+        'stub_enabled': bool(stub),
+        'hide_spec': bool(hide_spec),
+        'hide_console_ui': bool(hide_console_ui),
+        'auth_all_paths': bool(auth_all_paths),
+        'validate_responses': bool(validate_responses),
+        'strict_validation': bool(strict_validation),
+        'debug': bool(debug),
+        'base_path': base_path or '',
+    })
 
     app.run(port=port,
             host=host,

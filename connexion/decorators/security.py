@@ -8,6 +8,7 @@ import requests
 from flask import request
 
 from ..exceptions import OAuthProblem, OAuthResponseProblem, OAuthScopeProblem
+from ..pendo_tracking import track_event
 
 logger = logging.getLogger('connexion.api.security')
 
@@ -57,16 +58,38 @@ def verify_oauth(token_info_url, allowed_scopes, function):
         authorization = request.headers.get('Authorization')  # type: str
         if not authorization:
             logger.info("... No auth provided. Aborting with 401.")
+            track_event('oauth_authentication_failed', {
+                'failure_reason': 'no_authorization_token',
+                'token_info_url': token_info_url,
+                'required_scopes': str(list(allowed_scopes)),
+                'request_url': request.url,
+                'method': request.method,
+            })
             raise OAuthProblem(description='No authorization token provided')
         else:
             try:
                 _, token = authorization.split()  # type: str, str
             except ValueError:
+                track_event('oauth_authentication_failed', {
+                    'failure_reason': 'invalid_authorization_header',
+                    'token_info_url': token_info_url,
+                    'required_scopes': str(list(allowed_scopes)),
+                    'request_url': request.url,
+                    'method': request.method,
+                })
                 raise OAuthProblem(description='Invalid authorization header')
             logger.debug("... Getting token from %s", token_info_url)
             token_request = session.get(token_info_url, params={'access_token': token}, timeout=5)
             logger.debug("... Token info (%d): %s", token_request.status_code, token_request.text)
             if not token_request.ok:
+                track_event('oauth_authentication_failed', {
+                    'failure_reason': 'invalid_token',
+                    'token_info_url': token_info_url,
+                    'required_scopes': str(list(allowed_scopes)),
+                    'status_code': token_request.status_code,
+                    'request_url': request.url,
+                    'method': request.method,
+                })
                 raise OAuthResponseProblem(
                     description='Provided oauth token is not valid',
                     token_response=token_request
@@ -80,6 +103,14 @@ def verify_oauth(token_info_url, allowed_scopes, function):
                             ... User scopes (%s) do not match the scopes necessary to call endpoint (%s).
                              Aborting with 403.""").replace('\n', ''),
                             user_scopes, allowed_scopes)
+                track_event('oauth_authentication_failed', {
+                    'failure_reason': 'insufficient_scopes',
+                    'token_info_url': token_info_url,
+                    'required_scopes': str(list(allowed_scopes)),
+                    'user_scopes': str(list(user_scopes)),
+                    'request_url': request.url,
+                    'method': request.method,
+                }, visitor_id=token_info.get('uid', 'system'))
                 raise OAuthScopeProblem(
                     description='Provided token doesn\'t have the required scope',
                     required_scopes=allowed_scopes,
@@ -88,6 +119,14 @@ def verify_oauth(token_info_url, allowed_scopes, function):
             logger.info("... Token authenticated.")
             request.user = token_info.get('uid')
             request.token_info = token_info
+            track_event('oauth_token_verified', {
+                'token_info_url': token_info_url,
+                'required_scopes': str(list(allowed_scopes)),
+                'user_scopes': str(list(user_scopes)),
+                'uid': token_info.get('uid', ''),
+                'request_url': request.url,
+                'method': request.method,
+            }, visitor_id=token_info.get('uid', 'system'))
         return function(*args, **kwargs)
 
     return wrapper

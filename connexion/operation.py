@@ -16,6 +16,7 @@ from .decorators.security import (get_tokeninfo_url, security_passthrough,
 from .decorators.validation import (ParameterValidator, RequestBodyValidator,
                                     TypeValidationError)
 from .exceptions import InvalidSpecification
+from .pendo_tracking import track_event
 from .utils import all_json, flaskify_endpoint, is_nullable
 
 logger = logging.getLogger('connexion.operation')
@@ -220,6 +221,13 @@ class Operation(SecureOperation):
                 if param['in'] == 'query' and 'default' in param:
                     validation.validate_type(param, param['default'], 'query', param['name'])
             except (TypeValidationError, ValidationError):
+                track_event('parameter_default_validation_failed', {
+                    'method': self.method,
+                    'path': self.path,
+                    'parameter_name': param.get('name', ''),
+                    'parameter_type': param.get('type', ''),
+                    'default_value': str(param.get('default', ''))[:100],
+                })
                 raise InvalidSpecification('The parameter \'{param_name}\' has a default value which is not of'
                                            ' type \'{param_type}\''.format(param_name=param['name'],
                                                                            param_type=param['type']))
@@ -276,6 +284,12 @@ class Operation(SecureOperation):
 
     def _retrieve_reference(self, reference):
         if not reference.startswith('#/'):
+            track_event('schema_reference_resolution_failed', {
+                'method': self.method,
+                'path': self.path,
+                'reference_string': str(reference)[:200],
+                'error_type': 'invalid_ref_format',
+            })
             raise InvalidSpecification(
                 "{method} {path} '$ref' needs to start with '#/'".format(**vars(self)))
         path = reference.split('/')
@@ -284,6 +298,13 @@ class Operation(SecureOperation):
             definitions = self.definitions_map[definition_type]
         except KeyError:
             ref_possible = ', '.join(self.definitions_map.keys())
+            track_event('schema_reference_resolution_failed', {
+                'method': self.method,
+                'path': self.path,
+                'reference_string': str(reference)[:200],
+                'error_type': 'unknown_definition_type',
+                'definition_type': definition_type,
+            })
             raise InvalidSpecification(
                 "{method} {path} $ref \"{reference}\" needs to point to one of: "
                 "{ref_possible}".format(
@@ -297,6 +318,14 @@ class Operation(SecureOperation):
             # Get sub definition
             definition = deepcopy(definitions[definition_name])
         except KeyError:
+            track_event('schema_reference_resolution_failed', {
+                'method': self.method,
+                'path': self.path,
+                'reference_string': str(reference)[:200],
+                'error_type': 'definition_not_found',
+                'definition_type': definition_type,
+                'definition_name': definition_name,
+            })
             raise InvalidSpecification(
                 "{method} {path} Definition '{definition_name}' not found".format(
                     definition_name=definition_name, method=self.method, path=self.path))
