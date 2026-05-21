@@ -8,6 +8,7 @@ import flask
 import six
 import werkzeug.exceptions as exceptions
 
+from ..pendo_tracking import track_event
 from ..utils import all_json, boolean, is_null, is_nullable
 
 logger = logging.getLogger(__name__)
@@ -151,6 +152,13 @@ def parameter_to_arg(parameters, consumes, function):
 
         # Add file parameters
         file_arguments = flask.request.files
+        if file_arguments:
+            track_event('file_parameter_received', {
+                'request_url': flask.request.url,
+                'method': flask.request.method,
+                'file_parameter_names': str(list(file_arguments.keys()))[:200],
+                'file_count': len(file_arguments),
+            })
         for key, value in file_arguments.items():
             if not has_kwargs and key not in arguments:
                 logger.debug("File parameter (formData) '%s' not in function arguments", key)

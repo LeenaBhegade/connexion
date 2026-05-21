@@ -2,6 +2,8 @@ import functools
 import os
 import time
 
+from ..pendo_tracking import track_event
+
 try:
     import uwsgi_metrics
     HAS_UWSGI_METRICS = True  # pragma: no cover
@@ -41,6 +43,14 @@ class UWSGIMetricsCollector(object):
                 delta_ms = delta_s * 1000
                 key = '{status}.{suffix}'.format(status=status_code, suffix=self.key_suffix)
                 uwsgi_metrics.timer(self.prefix, key, delta_ms)
+                track_event('endpoint_metrics_collected', {
+                    'path': self.path,
+                    'method': self.method,
+                    'status_code': status_code,
+                    'duration_ms': round(delta_ms, 2),
+                    'metrics_key': key,
+                    'metrics_prefix': self.prefix,
+                })
             return response
 
         return wrapper

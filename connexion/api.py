@@ -13,6 +13,7 @@ from swagger_spec_validator.validator20 import validate_spec
 
 from . import utils
 from .exceptions import ResolverError
+from .pendo_tracking import track_event
 from .handlers import AuthErrorHandler
 from .operation import Operation
 from .resolver import Resolver
@@ -105,7 +106,34 @@ class Api(object):
 
         # Avoid validator having ability to modify specification
         spec = copy.deepcopy(self.specification)
-        validate_spec(spec)
+        try:
+            validate_spec(spec)
+        except Exception as e:
+            track_event('api_spec_validation_failed', {
+                'specification_source_type': 'dict' if isinstance(specification, dict) else 'file',
+                'error_message': str(e)[:200],
+                'base_url': str(base_url or ''),
+            })
+            raise
+
+        paths = self.specification.get('paths', {})
+        operation_count = sum(
+            1 for methods in paths.values()
+            for m in methods if m != 'parameters'
+        )
+        track_event('api_specification_loaded', {
+            'specification_source_type': 'dict' if isinstance(specification, dict) else 'file',
+            'base_url': str(base_url or ''),
+            'has_arguments': bool(arguments),
+            'swagger_ui_enabled': bool(swagger_ui),
+            'swagger_json_enabled': bool(swagger_json),
+            'auth_all_paths': bool(auth_all_paths),
+            'validate_responses': bool(validate_responses),
+            'strict_validation': bool(strict_validation),
+            'path_count': len(paths),
+            'operation_count': operation_count,
+            'definition_count': len(self.specification.get('definitions', {})),
+        })
 
         # https://github.com/swagger-api/swagger-spec/blob/master/versions/2.0.md#fixed-fields
         # If base_url is not on provided then we try to read it from the swagger.yaml or use / by default
@@ -149,6 +177,12 @@ class Api(object):
             self.add_swagger_json()
         if swagger_ui:
             self.add_swagger_ui()
+            track_event('swagger_ui_enabled', {
+                'base_url': self.base_url,
+                'swagger_url': self.swagger_url,
+                'swagger_path': str(self.swagger_path),
+                'is_custom_swagger_path': bool(swagger_path),
+            })
 
         self.add_paths()
 
@@ -236,6 +270,13 @@ class Api(object):
                 try:
                     self.add_operation(method, path, endpoint, path_parameters)
                 except ResolverError as err:
+                    track_event('operation_resolution_failed', {
+                        'method': method,
+                        'path': path,
+                        'error_message': str(err)[:200],
+                        'resolver_type': type(self.resolver).__name__,
+                        'has_resolver_error_handler': self.resolver_error_handler is not None,
+                    })
                     # If we have an error handler for resolver errors, add it
                     # as an operation (but randomize the flask endpoint name).
                     # Otherwise treat it as any other error.

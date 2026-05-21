@@ -3,6 +3,7 @@ import re
 
 import connexion.utils as utils
 from connexion.exceptions import ResolverError
+from connexion.pendo_tracking import track_event
 
 logger = logging.getLogger('connexion.resolver')
 
@@ -36,7 +37,15 @@ class Resolver(object):
         :type operation: connexion.operation.Operation
         """
         operation_id = self.resolve_operation_id(operation)
-        return Resolution(self.resolve_function_from_operation_id(operation_id), operation_id)
+        resolution = Resolution(self.resolve_function_from_operation_id(operation_id), operation_id)
+        track_event('operation_resolved', {
+            'operation_id': operation_id,
+            'method': operation.method,
+            'path': operation.path,
+            'resolver_type': type(self).__name__,
+            'has_x_router_controller': bool(operation.operation.get('x-swagger-router-controller')),
+        })
+        return resolution
 
     def resolve_operation_id(self, operation):
         """
@@ -127,4 +136,21 @@ class RestyResolver(Resolver):
 
             return self.collection_endpoint_name if is_collection_endpoint else method.lower()
 
-        return '{}.{}'.format(get_controller_name(), get_function_name())
+        controller_name = get_controller_name()
+        function_name = get_function_name()
+        resource_name = path_match.group('resource_name') if path_match else ''
+        is_collection = (
+            operation.method.lower() == 'get'
+            and bool(path_match and path_match.group('resource_name'))
+            and not bool(path_match and path_match.group('extended_path'))
+        )
+        track_event('rest_semantics_resolution_applied', {
+            'method': operation.method,
+            'path': operation.path,
+            'resolved_controller_name': controller_name,
+            'resolved_function_name': function_name,
+            'resource_name': resource_name,
+            'is_collection_endpoint': is_collection,
+            'default_module_name': self.default_module_name,
+        })
+        return '{}.{}'.format(controller_name, function_name)

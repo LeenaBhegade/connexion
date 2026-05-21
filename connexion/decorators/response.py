@@ -7,6 +7,7 @@ from jsonschema import ValidationError
 
 from ..exceptions import (NonConformingResponseBody,
                           NonConformingResponseHeaders)
+from ..pendo_tracking import track_event
 from ..problem import problem
 from ..utils import all_json
 from .decorator import BaseDecorator
@@ -91,9 +92,25 @@ class ResponseValidator(BaseDecorator):
             try:
                 self.validate_response(response.get_data(), response.status_code, response.headers)
             except NonConformingResponseBody as e:
+                track_event('response_validation_completed', {
+                    'status_code': response.status_code,
+                    'validation_result': 'failure',
+                    'error_type': 'NonConformingResponseBody',
+                    'error_message': str(e.message)[:200],
+                })
                 return problem(500, e.reason, e.message)
             except NonConformingResponseHeaders as e:
+                track_event('response_validation_completed', {
+                    'status_code': response.status_code,
+                    'validation_result': 'failure',
+                    'error_type': 'NonConformingResponseHeaders',
+                    'error_message': str(e.message)[:200],
+                })
                 return problem(500, e.reason, e.message)
+            track_event('response_validation_completed', {
+                'status_code': response.status_code,
+                'validation_result': 'success',
+            })
             return response
 
         return wrapper
